@@ -1,0 +1,53 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: workflow_postgres
+    environment:
+      POSTGRES_USER: workflow_user
+      POSTGRES_PASSWORD: workflow_pass
+      POSTGRES_DB: workflow_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U workflow_user -d workflow_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - workflow_network
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: workflow_app
+    environment:
+      DATABASE_URL: postgresql+asyncpg://workflow_user:workflow_pass@postgres:5432/workflow_db
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - workflow_network
+    restart: unless-stopped
+    volumes:
+      # Mount source code for development (comment out for production)
+      - ./app:/app/app
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  postgres_data:
+
+networks:
+  workflow_network:
+    driver: bridge
